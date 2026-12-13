@@ -1,0 +1,87 @@
+{
+  "name": "@natgurlain/dsh-hangar",
+  "description": "Hangar GPU and Colab G4 monitor and controls for DeepSeek Harness: always-visible status dots, one-click start/stop/hold, /hangar command, and agent tools",
+  "version": "0.1.0",
+  "author": "Nat Gurlain",
+  "license": "MIT",
+  "homepage": "https://github.com/natgurlain/dsh-hangar#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/natgurlain/dsh-hangar.git"
+  },
+  "bugs": {
+    "url": "https://github.com/natgurlain/dsh-hangar/issues"
+  },
+  "type": "module",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "hangar",
+    "gpu",
+    "colab",
+    "ai-agent"
+  ],
+  "packageManager": "pnpm@11.7.0",
+  "engines": {
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ],
+      "platform": "web"
+    }
+  },
+  "bin": {
+    "dsh-hangar": "lib/cli.js"
+  },
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/*.js",
+    "lib/types/**/*.d.ts",
+    "cordis.patch.yml",
+    "icon.svg",
+    "src",
+    "swiftbar"
+  ],
+  "scripts": {
+    "build": "tsc -b --pretty false && tsdown && node -e \"require('node:fs').copyFileSync('src/client.js', 'lib/client.js')\"",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0-alpha.3",
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1 || >=0.2.3-alpha.4 <0.3.0-0"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0-alpha.3",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.4",
+    "@types/node": "^22.20.0",
+    "tsdown": "0.22.2",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.11"
+  }
+}

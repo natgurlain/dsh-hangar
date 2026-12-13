@@ -1,0 +1,15 @@
+# Hangar GPU & Colab G4 monitor for DeepSeek Harness.
+#
+# Polls Hangar's HTTP API (https://github.com/natgurlain/hangar) for live local GPU
+# and remote Colab G4 status dots, quota usage, and start/stop/hold/release controls.
+# Override `baseUrl` in your profile's `cordis.patch.yml` if Hangar runs on another host.
+
+- insert:
+    - id: hangar
+      name: '@natgurlain/dsh-hangar'
+      config:
+        baseUrl: http://127.0.0.1:18081
+        pollIntervalMs: 7000
+        defaultRemoteModel: qwen4-35b-a3b-colab
+        ignoreModels:
+          - glm-5.3-flash-colab
