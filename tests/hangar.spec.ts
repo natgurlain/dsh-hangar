@@ -10,11 +10,13 @@ import {
   dotForState,
   formatDuration,
   formatModelBadgeDetail,
+  handleConfigRequest,
   handleControlRequest,
   handleStatusRequest,
   parseHangarCommand,
   renderStatusReport,
   summarizeLocation,
+  validateBaseUrl,
   type FetchLike,
 } from '../src/index.ts'
 
@@ -369,5 +371,31 @@ describe('DSH HTTP bridge routes', () => {
     const body = await res.json() as { ok: boolean; snapshot: { remote: { dot: string } } }
     expect(body.ok).toBe(true)
     expect(body.snapshot.remote.dot).toBe('🟡')
+  })
+
+  it('validates and updates baseUrl via handleConfigRequest', async () => {
+    expect(validateBaseUrl('http://gpu-host:18081/')).toBe('http://gpu-host:18081')
+    expect(validateBaseUrl('ftp://gpu-host:18081')).toBeNull()
+    expect(validateBaseUrl('not-a-url')).toBeNull()
+
+    const seenUrls: string[] = []
+    const client = new HangarClient({
+      baseUrl: DEFAULT_BASE_URL,
+      fetchImpl: async (url) => {
+        seenUrls.push(url)
+        return jsonResponse(SAMPLE_HANGAR_PAYLOAD)
+      },
+    })
+    let saved = ''
+    const req = new Request('http://localhost/api/hangar.config', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ baseUrl: 'http://gpu-host:18081/' }),
+    })
+    const res = await handleConfigRequest(req, client, meta, async (url) => { saved = url })
+    expect(res.status).toBe(200)
+    expect(saved).toBe('http://gpu-host:18081')
+    expect(client.baseUrl).toBe('http://gpu-host:18081')
+    expect(seenUrls).toEqual(['http://gpu-host:18081/hangar/status'])
   })
 })

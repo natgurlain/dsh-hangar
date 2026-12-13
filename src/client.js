@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
 
     const STATUS_ROUTE = 'api/hangar.status'
     const CONTROL_ROUTE = 'api/hangar.control'
+    const CONFIG_ROUTE = 'api/hangar.config'
     const NS = 'hangar'
     const SECTION_ID = 'hangar'
     const STYLE_ID = '@natgurlain/dsh-hangar/styles'
@@ -79,6 +80,11 @@ window.__ModuleLoader__.load({
         'quota.hours': '~{0}h left',
         'quota.vms': 'VMs: {0}',
         'quota.orphan': 'Active Colab VM detected while G4 is parked!',
+        'config.url': 'Hangar URL',
+        'config.placeholder': 'http://your-gpu-host:18081',
+        'config.save': 'Save',
+        'config.saving': 'Saving…',
+        'config.saved': 'Saved Hangar URL.',
         'empty.models': 'No models reported by Hangar.',
         'tip.open': 'Open Hangar GPU controls',
       },
@@ -116,6 +122,11 @@ window.__ModuleLoader__.load({
         'quota.hours': '约剩余 {0} 小时',
         'quota.vms': '活跃 VM：{0}',
         'quota.orphan': '检测到活跃 Colab VM，但 G4 显示已停止！',
+        'config.url': 'Hangar 地址',
+        'config.placeholder': 'http://your-gpu-host:18081',
+        'config.save': '保存',
+        'config.saving': '保存中…',
+        'config.saved': '已保存 Hangar 地址。',
         'empty.models': 'Hangar 未报告任何模型。',
         'tip.open': '打开 Hangar GPU 控制面板',
       },
@@ -298,11 +309,31 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const saveBaseUrl = async (baseUrl) => {
+        setState({ notice: null, error: null })
+        const response = await sendApi(CONFIG_ROUTE, { baseUrl })
+        const body = await response.json().catch(() => null)
+        if (!response.ok || body?.ok !== true) {
+          const message = body?.message ?? body?.error ?? `HTTP ${response.status}`
+          setState({ error: message })
+          throw new Error(message)
+        }
+        if (body?.snapshot?.ok === true) {
+          setState({
+            snapshot: body.snapshot,
+            error: body.snapshot.reachable ? null : (body.snapshot.error ?? 'Unreachable'),
+            notice: null,
+          })
+        }
+        scheduleNext()
+      }
+
       return {
         getSnapshot: () => state,
         subscribe,
         refresh,
         control,
+        saveBaseUrl,
       }
     }
 
@@ -320,6 +351,7 @@ window.__ModuleLoader__.load({
         ...state,
         refresh: hangarStore.refresh,
         control: hangarStore.control,
+        saveBaseUrl: hangarStore.saveBaseUrl,
       }
     }
 
@@ -375,6 +407,9 @@ window.__ModuleLoader__.load({
         '.dshHgQuotaRate[data-burning=true]{color:#d97706;font-weight:600}',
         '.dshHgWarn{margin:0;color:#d97706;font-size:11px;line-height:16px;font-weight:500}',
         '.dshHgRouteTag{display:inline-flex;align-items:center;padding:0 6px;height:18px;border-radius:6px;background:rgba(22,163,74,.14);color:#16a34a;font-size:11px;font-weight:600}',
+        '.dshHgConfigForm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-settings-card-fill,transparent)}',
+        '.dshHgConfigLabel{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+        '.dshHgConfigInput{flex:1 1 220px;min-width:160px;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:400 12px/18px ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}',
       ].join('\n')
       document.head.appendChild(style)
       return () => { style.remove() }
@@ -610,7 +645,34 @@ window.__ModuleLoader__.load({
 
     function HangarSettingsSection({ t }) {
       const tr = translator(t)
-      const { snapshot, unavailable, busyModel, notice, error, refresh, control } = useHangar()
+      const { snapshot, unavailable, busyModel, notice, error, refresh, control, saveBaseUrl } = useHangar()
+      const [urlDraft, setUrlDraft] = useState(() => snapshot?.baseUrl ?? '')
+      const [savingUrl, setSavingUrl] = useState(false)
+      const [savedNote, setSavedNote] = useState(null)
+      const lastServerUrl = useRef(snapshot?.baseUrl ?? '')
+
+      useEffect(() => {
+        const nextUrl = snapshot?.baseUrl ?? ''
+        if (nextUrl && nextUrl !== lastServerUrl.current) {
+          lastServerUrl.current = nextUrl
+          setUrlDraft(nextUrl)
+        }
+      }, [snapshot?.baseUrl])
+
+      const onSubmitUrl = async (event) => {
+        event.preventDefault()
+        if (savingUrl) return
+        setSavingUrl(true)
+        setSavedNote(null)
+        try {
+          await saveBaseUrl(urlDraft)
+          setSavedNote(tr('config.saved'))
+        } catch {
+          // Error is surfaced by the store.
+        } finally {
+          setSavingUrl(false)
+        }
+      }
 
       const updatedText = snapshot?.fetchedAt
         ? fill(tr('updated'), new Date(snapshot.fetchedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
@@ -626,6 +688,23 @@ window.__ModuleLoader__.load({
             className: 'dshHgBtn',
             onClick: () => { void refresh() },
           }, tr('refresh'))),
+        unavailable ? null : h('form', { className: 'dshHgConfigForm', onSubmit: onSubmitUrl },
+          h('label', { className: 'dshHgConfigLabel', htmlFor: 'dsh-hangar-url' }, tr('config.url')),
+          h('input', {
+            id: 'dsh-hangar-url',
+            type: 'url',
+            className: 'dshHgConfigInput',
+            placeholder: tr('config.placeholder'),
+            value: urlDraft,
+            disabled: savingUrl,
+            onChange: (event) => { setUrlDraft(event.target.value); setSavedNote(null) },
+          }),
+          h('button', {
+            type: 'submit',
+            className: 'dshHgBtn dshHgBtnPrimary',
+            disabled: savingUrl || urlDraft.trim() === '',
+          }, savingUrl ? tr('config.saving') : tr('config.save'))),
+        savedNote ? h('p', { className: 'dshHgNotice', role: 'status' }, savedNote) : null,
         unavailable ? h('p', { className: 'dshHgPopSub' }, tr('unavailable')) : null,
         snapshot?.draining ? h('p', { className: 'dshHgErr' }, tr('draining')) : null,
         error ? h('p', { className: 'dshHgErr', role: 'alert' }, `${tr('unreachable')}: ${error}`) : null,

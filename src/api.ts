@@ -9,10 +9,12 @@
 
 import { buildSnapshot, buildUnreachableSnapshot } from './format.ts'
 import type { HangarClient } from './hangar-client.ts'
+import { validateBaseUrl } from './settings.ts'
 import { HangarAction, type HangarControlResult, type HangarSnapshot } from './types.ts'
 
 export const STATUS_API_PATH = '/api/hangar.status'
 export const CONTROL_API_PATH = '/api/hangar.control'
+export const CONFIG_API_PATH = '/api/hangar.config'
 
 export interface FetchRegistry {
   register(route: {
@@ -129,4 +131,38 @@ export async function handleControlRequest(
     snapshot,
     ...(result.ok ? {} : { error: 'hangar-error', message: result.message }),
   }, result.ok ? 200 : 502)
+}
+
+export async function handleConfigRequest(
+  request: Request,
+  client: HangarClient,
+  meta: ApiMeta,
+  onSaveBaseUrl: (baseUrl: string) => Promise<void>,
+): Promise<Response> {
+  if (!isJsonRequest(request)) {
+    return json({ ok: false, error: 'unsupported-media-type' }, 415)
+  }
+
+  let body: { baseUrl?: unknown } | null
+  try {
+    body = await request.json() as { baseUrl?: unknown } | null
+  } catch {
+    return json({ ok: false, error: 'invalid-json' }, 400)
+  }
+
+  const validUrl = validateBaseUrl(body?.baseUrl)
+  if (validUrl === null) {
+    return json({ ok: false, error: 'invalid-url', message: 'Enter a valid http:// or https:// Hangar URL.' }, 400)
+  }
+
+  try {
+    client.setBaseUrl(validUrl)
+    await onSaveBaseUrl(validUrl)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return json({ ok: false, error: 'save-failed', message }, 500)
+  }
+
+  const snapshot = await fetchSnapshot(client, meta)
+  return json({ ok: true, baseUrl: validUrl, snapshot })
 }

@@ -13,7 +13,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import {
+  CONFIG_API_PATH,
   CONTROL_API_PATH,
+  handleConfigRequest,
   handleControlRequest,
   handleStatusRequest,
   STATUS_API_PATH,
@@ -25,6 +27,7 @@ import {
   renderStatusReport,
 } from './format.ts'
 import { HangarClient } from './hangar-client.ts'
+import { defaultSettingsPath, loadSettings, saveSettings } from './settings.ts'
 import {
   DEFAULT_BASE_URL,
   DEFAULT_IGNORE_MODELS,
@@ -52,14 +55,17 @@ export {
   type ParsedHangarCommand,
 } from './format.ts'
 export {
+  CONFIG_API_PATH,
   CONTROL_API_PATH,
   fetchSnapshot,
+  handleConfigRequest,
   handleControlRequest,
   handleStatusRequest,
   STATUS_API_PATH,
   type ApiMeta,
   type FetchRegistry,
 } from './api.ts'
+export { defaultSettingsPath, loadSettings, saveSettings, validateBaseUrl, type PersistedSettings } from './settings.ts'
 
 export const name = 'hangar'
 export const inject = ['tools']
@@ -144,11 +150,19 @@ async function runControlAction(
 }
 
 export function apply(ctx: Context, config: ResolvedConfig): void {
+  const settingsFile = defaultSettingsPath()
   const client = new HangarClient({
     baseUrl: config.baseUrl,
     timeoutMs: config.requestTimeoutMs,
     ignoreModels: config.ignoreModels,
   })
+  // Load any user-saved URL from ~/.dsh/hangar/settings.json without blocking plugin startup.
+  const settingsReady = loadSettings(settingsFile).then((saved) => {
+    if (saved.baseUrl !== undefined) {
+      client.setBaseUrl(saved.baseUrl)
+    }
+  }).catch(() => undefined)
+
   const apiMeta = {
     defaultRemoteModel: config.defaultRemoteModel,
     pollIntervalMs: config.pollIntervalMs,
@@ -162,17 +176,35 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       path: STATUS_API_PATH,
       methods: ['GET', 'POST'],
       requestBody: 'buffered',
-      fetch: (request) => handleStatusRequest(request, client, apiMeta),
+      fetch: async (request) => {
+        await settingsReady
+        return handleStatusRequest(request, client, apiMeta)
+      },
     })
     const disposeControl = registry.register({
       path: CONTROL_API_PATH,
       methods: ['POST'],
       requestBody: 'buffered',
-      fetch: (request) => handleControlRequest(request, client, apiMeta),
+      fetch: async (request) => {
+        await settingsReady
+        return handleControlRequest(request, client, apiMeta)
+      },
+    })
+    const disposeConfig = registry.register({
+      path: CONFIG_API_PATH,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        await settingsReady
+        return handleConfigRequest(request, client, apiMeta, async (baseUrl) => {
+          await saveSettings({ baseUrl }, settingsFile)
+        })
+      },
     })
     return () => {
       disposeStatus()
       disposeControl()
+      disposeConfig()
     }
   }
 
@@ -199,6 +231,7 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
       input: { hint: HANGAR_COMMAND_HINT },
       handler: async (invocation) => {
         try {
+          await settingsReady
           const current = await client.status().catch(() => undefined)
           const parsed = parseHangarCommand(invocation.rawInput, config.defaultRemoteModel, current?.models ?? [])
           if (typeof parsed === 'string') {
@@ -225,6 +258,7 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
     timeoutMs: 20_000,
     output: TEXT_OUTPUT,
     execute: async () => {
+      await settingsReady
       const status = await client.status()
       return { text: renderStatusReport(status, client.baseUrl) }
     },
@@ -256,6 +290,7 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
     timeoutMs: 610_000,
     output: TEXT_OUTPUT,
     execute: async (args) => {
+      await settingsReady
       const input = args as { action: Exclude<HangarAction, HangarAction.Status>; model?: string; profile?: string; wait?: boolean }
       const model = input.model !== undefined && input.model.trim() !== ''
         ? input.model.trim()

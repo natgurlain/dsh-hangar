@@ -76,7 +76,7 @@ export function normalizeBaseUrl(baseUrl: string): string {
 }
 
 export class HangarClient {
-  readonly baseUrl: string
+  private _baseUrl: string
   private readonly timeoutMs: number
   private readonly ignored: ReadonlySet<string>
   private readonly fetchImpl: FetchLike
@@ -87,12 +87,24 @@ export class HangarClient {
   private cachedIpv4: { readonly address: string; readonly expiresAt: number } | undefined
 
   constructor(options: HangarClientOptions) {
-    this.baseUrl = normalizeBaseUrl(options.baseUrl)
+    this._baseUrl = normalizeBaseUrl(options.baseUrl)
     this.timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     this.ignored = new Set(options.ignoreModels ?? DEFAULT_IGNORE_MODELS)
     this.preferIpv4 = options.fetchImpl === undefined
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
     this.now = options.now ?? (() => Date.now())
+  }
+
+  get baseUrl(): string {
+    return this._baseUrl
+  }
+
+  setBaseUrl(baseUrl: string): void {
+    const normalized = normalizeBaseUrl(baseUrl)
+    if (normalized !== this._baseUrl) {
+      this._baseUrl = normalized
+      this.cachedIpv4 = undefined
+    }
   }
 
   async status(): Promise<HangarStatus> {
